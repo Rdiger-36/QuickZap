@@ -1,5 +1,6 @@
 # Builds the plugin on every push and pull request. A tag v<major>.<minor>.<patch>
-# additionally publishes a GitHub release with the plugin zip and release notes
+# additionally publishes a GitHub release with the plugin zip, the plugin
+# repository manifest for Jellyfin, and release notes
 # put together the way HaspelSync does: the pull requests grouped by the labels
 # in .github/release.yml, the contributors, how to install, and the section of
 # CHANGELOG.md for this version.
@@ -188,6 +189,19 @@ jobs:
             fi
           } > release-notes.md
 
+          # The plugin repository manifest Jellyfin installs from. Jellyfin is
+          # pointed at releases/latest/download/manifest.json, so the manifest of
+          # each release lists every version: the ones from the manifest of the
+          # latest stable release plus this one. A pre-release is never "latest",
+          # so its manifest reaches only someone who asks for that tag.
+          PREVIOUS_MANIFEST=""
+          if gh release download --pattern manifest.json --output previous-manifest.json 2>/dev/null; then
+            PREVIOUS_MANIFEST="previous-manifest.json"
+          fi
+          python3 .github/scripts/manifest.py "${PREVIOUS_MANIFEST}" meta.json "${ZIP}" \
+            "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/$(basename "${ZIP}")" \
+            "$(date -u +%Y-%m-%dT%H:%M:%SZ)" manifest.json
+
           LATEST="$([[ "${PRERELEASE}" == "true" ]] && echo false || echo true)"
           # A re-run of the workflow for a tag that already has a release should
           # update it rather than fail on the second attempt.
@@ -196,10 +210,10 @@ jobs:
               --notes-file release-notes.md \
               --prerelease="${PRERELEASE}" \
               --latest="${LATEST}"
-            gh release upload "${GITHUB_REF_NAME}" "${ZIP}" --clobber
+            gh release upload "${GITHUB_REF_NAME}" "${ZIP}" manifest.json --clobber
             echo "Updated the existing release ${GITHUB_REF_NAME}."
           else
-            gh release create "${GITHUB_REF_NAME}" "${ZIP}" \
+            gh release create "${GITHUB_REF_NAME}" "${ZIP}" manifest.json \
               --title "${GITHUB_REF_NAME}" \
               --notes-file release-notes.md \
               --prerelease="${PRERELEASE}" \

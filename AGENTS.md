@@ -13,7 +13,7 @@ Jellyfin plugin (.NET 10, Jellyfin 12.x) that sets a short HLS segment length fo
 | `Jellyfin.Plugin.QuickZap/Configuration/` | `PluginConfiguration` and the embedded `configPage.html` for the dashboard. |
 | `meta.json` | Plugin manifest shipped next to the DLL. `version` matches `AssemblyVersion` in the csproj. |
 | `build.sh` | Build in a .NET SDK container; output in `dist/`. |
-| `.github/` | Build and release workflow, release note categories, Dependabot, issue templates. |
+| `.github/` | Build and release workflow, release note categories, Dependabot, issue templates. `scripts/manifest.py` writes the plugin repository manifest attached to every release. |
 | `OPEN.md` | Known gaps and unverified paths. |
 
 ## Invariants
@@ -22,6 +22,7 @@ Jellyfin plugin (.NET 10, Jellyfin 12.x) that sets a short HLS segment length fo
 - The middleware must never break playback: any exception is logged and the request goes on unchanged.
 - Jellyfin assemblies come from NuGet with `ExcludeAssets=runtime`; nothing of Jellyfin is shipped in the zip.
 - Log lines start with `QuickZap:`.
+- Jellyfin installs from `releases/latest/download/manifest.json`. Every release must attach a manifest that lists all earlier stable versions too, or they disappear from the catalog.
 - **The version lives in two places:** `AssemblyVersion`/`FileVersion` in the csproj and `version` in `meta.json`. The workflow aborts when they differ, and when a tag `v<x.y.z>` does not belong to `<x.y.z>.0`. A release also updates `changelog` in `meta.json` and adds an entry to `CHANGELOG.md`.
 
 ## Coding rules

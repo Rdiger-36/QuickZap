@@ -12,4 +12,4 @@ Known gaps and paths that are not verified yet. Read this before assuming someth
 ## Gaps
 
 - **Stream analysis.** About 3 seconds of every channel start are ffmpeg analysing the input (`-analyzeduration`, from `AnalyzeDurationMs` of the media source). The plugin does not touch it. Shortening it would need a patch of Jellyfin internals and risks failed starts on channels whose first keyframe comes late.
-- **Plugin repository.** There is no manifest for adding this repository as a plugin catalog in Jellyfin yet; installation is by hand from the release zip.
+- **Plugin repository manifest on the next release.** The manifest of v1.0.0 was attached by hand. From the next tag on the workflow writes it; that path has not run on GitHub yet.
