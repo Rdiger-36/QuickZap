@@ -38,10 +38,23 @@ No client changes, no reverse proxy, no patched Jellyfin. If anything goes wrong
 
 ## Installation
 
+### From the plugin repository
+
+1. In Jellyfin open **Dashboard → Plugins → Repositories** (on older versions **Catalog**, then the gear icon) and add a repository:
+   * Name: `QuickZap`
+   * URL: `https://github.com/Rdiger-36/QuickZap/releases/latest/download/manifest.json`
+2. Install **QuickZap** from the catalog, category Live TV.
+3. Restart Jellyfin.
+
+New versions then show up as updates in the dashboard.
+
+### By hand
+
 1. Download `QuickZap_<version>.zip` from the [latest release](https://github.com/Rdiger-36/QuickZap/releases/latest).
 2. Unpack it into a folder `QuickZap_<version>` inside Jellyfin's plugin directory, e.g. `/config/plugins/QuickZap_1.0.0.0/` in the official Docker image.
 3. Restart Jellyfin.
-4. **Dashboard → Plugins** lists QuickZap as active.
+
+Either way, **Dashboard → Plugins** then lists QuickZap as active.
 
 ## Settings
 
@@ -76,7 +89,7 @@ The DLL, `meta.json` and the zip end up in `dist/`. With the .NET 10 SDK install
 dotnet publish Jellyfin.Plugin.QuickZap/Jellyfin.Plugin.QuickZap.csproj -c Release -o dist/publish
 ```
 
-Pushing a tag `v*` builds the zip on GitHub Actions and attaches it to a release.
+Pushing a tag `v*` builds the zip on GitHub Actions and attaches it to a release, together with the plugin repository manifest.
 
 ## Compatibility
 
