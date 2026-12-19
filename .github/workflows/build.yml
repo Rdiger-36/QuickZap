@@ -1,6 +1,8 @@
 # Builds the plugin on every push and pull request. A tag v<major>.<minor>.<patch>
-# additionally publishes a GitHub release with the plugin zip, its notes grouped
-# by the labels in .github/release.yml.
+# additionally publishes a GitHub release with the plugin zip and release notes
+# put together the way HaspelSync does: the pull requests grouped by the labels
+# in .github/release.yml, the contributors, how to install, and the section of
+# CHANGELOG.md for this version.
 name: Build
 
 on:
@@ -17,6 +19,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The whole history and every tag: the release notes name the previous
+          # release to compare against, which cannot be found in the single
+          # commit a shallow checkout leaves behind.
+          fetch-depth: 0
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -25,6 +32,7 @@ jobs:
       - name: Read version
         id: version
         run: |
+          set -euo pipefail
           ASSEMBLY="$(sed -n 's:.*<AssemblyVersion>\(.*\)</AssemblyVersion>.*:\1:p' Jellyfin.Plugin.QuickZap/Jellyfin.Plugin.QuickZap.csproj)"
           META="$(jq -r .version meta.json)"
           # The version lives in two places, the csproj and meta.json. Jellyfin reads
@@ -39,15 +47,38 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         id: tag
         run: |
-          TAG="${GITHUB_REF_NAME#v}"
-          BASE="${TAG%%-*}"
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          BASE="${VERSION%%-*}"
           # A .NET assembly version has four numbers and no suffix, so v1.2.3 and
           # v1.2.3-dev.1 both belong to 1.2.3.0. A suffix marks a pre-release.
           if [[ "${BASE}.0" != "${{ steps.version.outputs.assembly }}" ]]; then
             echo "::error::Tag '${GITHUB_REF_NAME}' does not match AssemblyVersion '${{ steps.version.outputs.assembly }}'."
             exit 1
           fi
-          if [[ "${TAG}" == "${BASE}" ]]; then echo "prerelease=false" >> "$GITHUB_OUTPUT"; else echo "prerelease=true" >> "$GITHUB_OUTPUT"; fi
+          if [[ "${VERSION}" == "${BASE}" ]]; then PRERELEASE=false; else PRERELEASE=true; fi
+
+          # The release these notes compare against. A pre-release compares
+          # against whatever came before it, dev builds included, so a -dev.7
+          # lists only what happened since -dev.6. A stable version skips the
+          # pre-releases and compares against the last stable one, so its notes
+          # carry the whole line of work rather than the last dev step of it.
+          # Ordered by when the tags were created, not by name: a version sort
+          # puts 1.3.0 before 1.3.0-dev without being told what a suffix means.
+          if [[ "${PRERELEASE}" == "true" ]]; then
+            CANDIDATES="$(git tag --sort=-creatordate | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+' || true)"
+          else
+            CANDIDATES="$(git tag --sort=-creatordate | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)"
+          fi
+          PREVIOUS="$(awk -v cur="${GITHUB_REF_NAME}" '
+            $0 == cur { seen = 1; next }
+            seen { print; exit }
+          ' <<< "${CANDIDATES}")"
+
+          echo "Releasing ${VERSION} (prerelease: ${PRERELEASE}, previous: ${PREVIOUS:-none})"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
+          echo "previous=${PREVIOUS}" >> "$GITHUB_OUTPUT"
 
       - name: Build
         run: dotnet publish Jellyfin.Plugin.QuickZap/Jellyfin.Plugin.QuickZap.csproj -c Release -o dist/publish
@@ -55,21 +86,123 @@ jobs:
       - name: Package
         id: package
         run: |
+          set -euo pipefail
           VERSION="${{ steps.version.outputs.assembly }}"
           mkdir -p "dist/QuickZap_${VERSION}"
           cp dist/publish/Jellyfin.Plugin.QuickZap.dll meta.json "dist/QuickZap_${VERSION}/"
           (cd "dist/QuickZap_${VERSION}" && zip -q "../QuickZap_${VERSION}.zip" Jellyfin.Plugin.QuickZap.dll meta.json)
           echo "zip=dist/QuickZap_${VERSION}.zip" >> "$GITHUB_OUTPUT"
+          echo "folder=QuickZap_${VERSION}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:
           name: QuickZap
           path: ${{ steps.package.outputs.zip }}
 
-      - name: Release
+      # Runs after the build on purpose: a release without its zip would send
+      # people to a download that does not exist.
+      - name: Publish the GitHub release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: ${{ steps.package.outputs.zip }}
-          prerelease: ${{ steps.tag.outputs.prerelease }}
-          generate_release_notes: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.tag.outputs.version }}
+          PRERELEASE: ${{ steps.tag.outputs.prerelease }}
+          PREVIOUS: ${{ steps.tag.outputs.previous }}
+          ZIP: ${{ steps.package.outputs.zip }}
+          FOLDER: ${{ steps.package.outputs.folder }}
+        run: |
+          set -euo pipefail
+
+          # The section of CHANGELOG.md for exactly this version: everything
+          # between its "Version <x>" line and the next separator. An exact
+          # string compare rather than a pattern, so 1.3.0 cannot match the
+          # heading of 1.3.0-dev.2. The separator is matched as "starts with
+          # ---" rather than by a counted interval, which mawk, the awk on the
+          # runner, does not support.
+          NOTES="$(awk -v v="Version ${VERSION}" '
+            $0 == v { found = 1; next }
+            found && /^---/ { exit }
+            found { print }
+          ' CHANGELOG.md)"
+
+          # What GitHub itself knows about the release: every merged pull request
+          # since the previous one, grouped into the sections of
+          # .github/release.yml by the label it carries, each naming who wrote
+          # it, plus the first-time contributors and the compare link.
+          #
+          # Not fatal on its own: a release whose overview is missing is worth
+          # more than no release at all, so a failure here leaves the hand
+          # written section standing alone.
+          GENERATED=""
+          if ! GENERATED="$(gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+                --method POST \
+                -f tag_name="${GITHUB_REF_NAME}" \
+                ${PREVIOUS:+-f previous_tag_name="${PREVIOUS}"} \
+                --jq '.body')"; then
+            echo "::warning::Could not generate the pull request overview for ${GITHUB_REF_NAME}."
+            GENERATED=""
+          fi
+
+          # Everyone the generated body credits, as one line. Without any merged
+          # pull request, as for a first release, the owner of the repository.
+          CONTRIBUTORS="$(grep -oE 'by @[A-Za-z0-9-]+' <<< "${GENERATED}" \
+            | sed 's/^by //' | sort -u | tr '\n' ' ' || true)"
+          if [[ -z "${CONTRIBUTORS// /}" ]]; then
+            CONTRIBUTORS="@${GITHUB_REPOSITORY_OWNER} "
+          fi
+
+          # The order is what a reader needs in the order they need it: what
+          # changed as one line per pull request, who wrote it, how to install
+          # it, and only then the changelog section, which can run long.
+          {
+            if [[ -n "${GENERATED//[[:space:]]/}" ]]; then
+              printf '%s\n' "${GENERATED}"
+            fi
+
+            echo
+            echo "### Contributors"
+            echo
+            echo "Thanks to ${CONTRIBUTORS% }."
+
+            echo
+            echo "### Installation"
+            echo
+            echo "Unpack \`$(basename "${ZIP}")\` into \`<Jellyfin config>/plugins/${FOLDER}/\` and restart Jellyfin. Requires Jellyfin 12.x."
+            if [[ "${PRERELEASE}" == "true" ]]; then
+              echo
+              echo "This is a pre-release. The latest release still points at the last stable version."
+            fi
+
+            echo
+            echo "### Detailed changes"
+            echo
+            if [[ -n "${NOTES//[[:space:]]/}" ]]; then
+              # Fenced, because the changelog is indented plain text: as
+              # markdown its deeper levels would collapse into code blocks
+              # halfway and read as a mess.
+              echo '```'
+              printf '%s\n' "${NOTES}"
+              echo '```'
+            else
+              echo "No CHANGELOG.md section for ${VERSION}."
+            fi
+          } > release-notes.md
+
+          LATEST="$([[ "${PRERELEASE}" == "true" ]] && echo false || echo true)"
+          # A re-run of the workflow for a tag that already has a release should
+          # update it rather than fail on the second attempt.
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release edit "${GITHUB_REF_NAME}" \
+              --notes-file release-notes.md \
+              --prerelease="${PRERELEASE}" \
+              --latest="${LATEST}"
+            gh release upload "${GITHUB_REF_NAME}" "${ZIP}" --clobber
+            echo "Updated the existing release ${GITHUB_REF_NAME}."
+          else
+            gh release create "${GITHUB_REF_NAME}" "${ZIP}" \
+              --title "${GITHUB_REF_NAME}" \
+              --notes-file release-notes.md \
+              --prerelease="${PRERELEASE}" \
+              --latest="${LATEST}"
+            echo "Created the release ${GITHUB_REF_NAME} (prerelease: ${PRERELEASE})."
+          fi
