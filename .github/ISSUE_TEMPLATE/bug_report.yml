@@ -1,0 +1,58 @@
+name: Bug report
+description: A channel does not start, starts slower than without the plugin, or the plugin does not load.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. The fields below are what almost every report ends up needing, so filling them in now saves a round of questions.
+
+  - type: input
+    id: version
+    attributes:
+      label: QuickZap version
+      description: Shown under Dashboard, Plugins.
+      placeholder: 1.0.0.0
+    validations:
+      required: true
+
+  - type: input
+    id: jellyfin
+    attributes:
+      label: Jellyfin version
+      placeholder: 12.4.0
+    validations:
+      required: true
+
+  - type: input
+    id: tuner
+    attributes:
+      label: Tuner
+      description: What Jellyfin gets live TV from.
+      placeholder: TVheadend via M3U, HDHomeRun, IPTV playlist
+    validations:
+      required: true
+
+  - type: input
+    id: client
+    attributes:
+      label: Client
+      description: Every app or browser the problem shows on.
+      placeholder: Jellyfin Web in Firefox, Jellyfin for Android TV
+    validations:
+      required: true
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The lines of the Jellyfin log around the channel start, including every line that starts with "QuickZap:", and the FFmpeg log of that start if there is one.
+      render: text

@@ -1,0 +1,75 @@
+# Builds the plugin on every push and pull request. A tag v<major>.<minor>.<patch>
+# additionally publishes a GitHub release with the plugin zip, its notes grouped
+# by the labels in .github/release.yml.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Read version
+        id: version
+        run: |
+          ASSEMBLY="$(sed -n 's:.*<AssemblyVersion>\(.*\)</AssemblyVersion>.*:\1:p' Jellyfin.Plugin.QuickZap/Jellyfin.Plugin.QuickZap.csproj)"
+          META="$(jq -r .version meta.json)"
+          # The version lives in two places, the csproj and meta.json. Jellyfin reads
+          # meta.json, .NET stamps the DLL from the csproj; they must never drift apart.
+          if [[ "${ASSEMBLY}" != "${META}" ]]; then
+            echo "::error::AssemblyVersion '${ASSEMBLY}' does not match meta.json version '${META}'."
+            exit 1
+          fi
+          echo "assembly=${ASSEMBLY}" >> "$GITHUB_OUTPUT"
+
+      - name: Check tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        id: tag
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          BASE="${TAG%%-*}"
+          # A .NET assembly version has four numbers and no suffix, so v1.2.3 and
+          # v1.2.3-dev.1 both belong to 1.2.3.0. A suffix marks a pre-release.
+          if [[ "${BASE}.0" != "${{ steps.version.outputs.assembly }}" ]]; then
+            echo "::error::Tag '${GITHUB_REF_NAME}' does not match AssemblyVersion '${{ steps.version.outputs.assembly }}'."
+            exit 1
+          fi
+          if [[ "${TAG}" == "${BASE}" ]]; then echo "prerelease=false" >> "$GITHUB_OUTPUT"; else echo "prerelease=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Build
+        run: dotnet publish Jellyfin.Plugin.QuickZap/Jellyfin.Plugin.QuickZap.csproj -c Release -o dist/publish
+
+      - name: Package
+        id: package
+        run: |
+          VERSION="${{ steps.version.outputs.assembly }}"
+          mkdir -p "dist/QuickZap_${VERSION}"
+          cp dist/publish/Jellyfin.Plugin.QuickZap.dll meta.json "dist/QuickZap_${VERSION}/"
+          (cd "dist/QuickZap_${VERSION}" && zip -q "../QuickZap_${VERSION}.zip" Jellyfin.Plugin.QuickZap.dll meta.json)
+          echo "zip=dist/QuickZap_${VERSION}.zip" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: QuickZap
+          path: ${{ steps.package.outputs.zip }}
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ steps.package.outputs.zip }}
+          prerelease: ${{ steps.tag.outputs.prerelease }}
+          generate_release_notes: true

@@ -1,0 +1,15 @@
+{
+  "category": "LiveTV",
+  "changelog": "First release: short HLS segments for live TV streams.",
+  "description": "Faster live TV channel switching for Jellyfin. Sets a short HLS segment length (1 s instead of 3 s) for live TV streams, so clients can start playback sooner.",
+  "guid": "5f0c2a8e-7b1d-4c3e-9a64-1d2e3f4a5b6c",
+  "name": "QuickZap",
+  "overview": "Faster live TV channel switching",
+  "owner": "Rdiger-36",
+  "targetAbi": "12.0.0.0",
+  "timestamp": "2026-12-19T00:00:00.0000000Z",
+  "version": "1.0.0.0",
+  "status": "Active",
+  "autoUpdate": false,
+  "assemblies": ["Jellyfin.Plugin.QuickZap.dll"]
+}

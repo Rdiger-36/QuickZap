@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>QuickZap</title>
+</head>
+<body>
+<div id="QuickZapConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox">
+    <div data-role="content">
+        <div class="content-primary">
+            <form id="QuickZapConfigForm">
+                <h2 class="sectionTitle">QuickZap</h2>
+                <p>Sets a shorter HLS segment length for live TV streams so clients start playback sooner. Jellyfin default: 3 seconds.</p>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="Enabled" name="Enabled" type="checkbox" is="emby-checkbox" />
+                        <span>Enabled</span>
+                    </label>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="SegmentLength">Segment length (seconds)</label>
+                    <input id="SegmentLength" name="SegmentLength" type="number" is="emby-input" min="1" max="10" />
+                    <div class="fieldDescription">When the video is copied, ffmpeg can only cut at keyframes, so segments may come out longer.</div>
+                </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="OverrideClientValue" name="OverrideClientValue" type="checkbox" is="emby-checkbox" />
+                        <span>Override a segment length sent by the client</span>
+                    </label>
+                </div>
+                <div>
+                    <button is="emby-button" type="submit" class="raised button-submit block emby-button">
+                        <span>Save</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+    <script type="text/javascript">
+        var QuickZapConfig = { pluginUniqueId: '5f0c2a8e-7b1d-4c3e-9a64-1d2e3f4a5b6c' };
+
+        document.querySelector('#QuickZapConfigPage').addEventListener('pageshow', function () {
+            Dashboard.showLoadingMsg();
+            ApiClient.getPluginConfiguration(QuickZapConfig.pluginUniqueId).then(function (config) {
+                document.querySelector('#Enabled').checked = config.Enabled;
+                document.querySelector('#SegmentLength').value = config.SegmentLength;
+                document.querySelector('#OverrideClientValue').checked = config.OverrideClientValue;
+                Dashboard.hideLoadingMsg();
+            });
+        });
+
+        document.querySelector('#QuickZapConfigForm').addEventListener('submit', function (e) {
+            Dashboard.showLoadingMsg();
+            ApiClient.getPluginConfiguration(QuickZapConfig.pluginUniqueId).then(function (config) {
+                config.Enabled = document.querySelector('#Enabled').checked;
+                config.SegmentLength = parseInt(document.querySelector('#SegmentLength').value, 10) || 1;
+                config.OverrideClientValue = document.querySelector('#OverrideClientValue').checked;
+                ApiClient.updatePluginConfiguration(QuickZapConfig.pluginUniqueId, config).then(function (result) {
+                    Dashboard.processPluginConfigurationUpdateResult(result);
+                });
+            });
+            e.preventDefault();
+            return false;
+        });
+    </script>
+</div>
+</body>
+</html>
